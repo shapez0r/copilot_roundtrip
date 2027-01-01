@@ -69,7 +69,7 @@ function parseLiveLine(line) {
     return {blocks, answers};
   } catch (_) { return null; }
 }
-// Saved (non-temporary) chats report their Copilot conversation URL so follow-ups continue it.
+// Copilot conversation URLs reported by the engine are logged only; sidebar history is independent of them.
 const CHAT_PREFIX = 'ROUNDTRIP_CHAT:';
 function parseChatLine(line) {
   if (!line.startsWith(CHAT_PREFIX)) return null;
@@ -79,7 +79,7 @@ function parseChatLine(line) {
     return /^https:\/\/\S+$/i.test(url) ? url : null;
   } catch (_) { return null; }
 }
-// Persist saved chats per workspace; never save temporary chats.
+// Every sidebar chat is persisted per workspace, whether or not Copilot Temporary chat is used.
 const CHATS_KEY = 'copilotRoundtrip.chats';
 const CURRENT_CHAT_KEY = 'copilotRoundtrip.currentChat';
 const MAX_CHATS = 100;
@@ -104,7 +104,7 @@ function normalizeChats(list) {
 function chatSummaries(chats, currentId) {
   return normalizeChats(chats).map(c => ({id: c.id, title: c.title || 'New chat', updated: Number(c.updated) || 0,
     model: c.model || '', prompts: c.messages.filter(m => m && m.role === 'user').length,
-    linked: !!c.copilotUrl, active: c.id === currentId}));
+    active: c.id === currentId}));
 }
 function parseReasoningLine(line) {
   const live = parseLiveLine(line);
@@ -115,9 +115,8 @@ function buildArgs(script, request, repo, cfg) {
   if (cfg.profilePath) args.push('--profile', cfg.profilePath);
   args.push('fix', request, '--repo', repo, '--model', cfg.model || 'GPT/GPT-6', '--timeout', String(cfg.timeout || 900));
   if (cfg.showBrowser) args.push('--show-browser');
-  // Follow-up prompts continue the saved Copilot chat (never a temporary chat).
-  if (cfg.chatUrl) args.push('--chat-url', cfg.chatUrl, '--no-temporary-chat');
-  else if (cfg.temporaryChat === false) args.push('--no-temporary-chat');
+  // Each prompt starts a new Copilot conversation; --chat-url is never passed.
+  if (cfg.temporaryChat === false) args.push('--no-temporary-chat');
   if (cfg.allowDirty) args.push('--allow-dirty');
   if (cfg.workDir) args.push('--work-dir', cfg.workDir);
   if (cfg.backupDir) args.push('--backup-dir', cfg.backupDir);
@@ -265,11 +264,10 @@ async function ensureRuntime(context, cfg, output, progress) {
 class ChatProvider {
   constructor(context, output) {
     this.context=context; this.output=output; this.busy=false; this.repoReady=false; this.repoCheckId=0; this.history=[]; this.proc=null; this.currentStatus=""; this.statusHistory=[]; this.tasks=[]; this.loginProc=null; this.reasoning={blocks:[],answers:[]};
-    // The first prompt selects a saved or temporary conversation.
     this.chats=normalizeChats(context.workspaceState.get(CHATS_KEY,[]));
-    this.currentId=null; this.temporary=null;
+    this.currentId=null;
     const chat=this.chats.find(c=>c.id===context.workspaceState.get(CURRENT_CHAT_KEY,null));
-    if(chat){this.currentId=chat.id;this.history=chat.messages.slice();this.temporary=false;}
+    if(chat){this.currentId=chat.id;this.history=chat.messages.slice();}
   }
   currentChat() { return this.currentId ? this.chats.find(c=>c.id===this.currentId)||null : null; }
   async saveChats() {
@@ -283,8 +281,7 @@ class ChatProvider {
   postChats() {
     const chat=this.currentChat();
     this.post({type:'chats',items:chatSummaries(this.chats,this.currentId)});
-    this.post({type:'chatState',id:this.currentId,title:chat?chat.title:'',temporary:this.temporary,
-      started:this.history.length>0,linked:!!(chat&&chat.copilotUrl)});
+    this.post({type:'chatState',id:this.currentId,title:chat?chat.title:'',started:this.history.length>0});
   }
   resetLive() {
     this.statusHistory=[]; this.tasks=[]; this.reasoning={blocks:[],answers:[]};
@@ -292,24 +289,24 @@ class ChatProvider {
   }
   newChat() {
     if(this.busy) return;
-    this.currentId=null; this.temporary=null; this.history=[]; this.resetLive();
+    this.currentId=null; this.history=[]; this.resetLive();
     this.post({type:'history',items:[]}); this.saveChats(); this.post({type:'focusPrompt'});
   }
   openChat(id) {
     if(this.busy) return;
     const chat=this.chats.find(c=>c.id===id);
     if(!chat) return;
-    this.currentId=chat.id; this.temporary=false; this.history=chat.messages.slice(); this.resetLive();
+    this.currentId=chat.id; this.history=chat.messages.slice(); this.resetLive();
     this.post({type:'history',items:this.history}); this.saveChats();
   }
   async deleteChat(id) {
     if(this.busy) return;
     const chat=this.chats.find(c=>c.id===id);
     if(!chat) return;
-    const ok=await vscode.window.showWarningMessage(`Delete the chat "${chat.title}" from history? The Copilot conversation itself is not deleted.`,{modal:true},'Delete');
+    const ok=await vscode.window.showWarningMessage(`Delete the chat "${chat.title}" from history? Copilot conversations are not affected.`,{modal:true},'Delete');
     if(ok!=='Delete' || this.busy) return;
     this.chats=this.chats.filter(c=>c.id!==id);
-    if(this.currentId===id){this.currentId=null;this.temporary=null;this.history=[];this.resetLive();this.post({type:'history',items:[]});}
+    if(this.currentId===id){this.currentId=null;this.history=[];this.resetLive();this.post({type:'history',items:[]});}
     await this.saveChats();
   }
   resolveWebviewView(view) {
@@ -322,7 +319,7 @@ class ChatProvider {
     w.html=`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${w.cspSource}; img-src data:; script-src 'nonce-${n}';"><link rel="stylesheet" href="${css}"><title>Repo Round-Trip</title></head><body><main>
 <div class="chat-bar"><span id="chatTitle" class="chat-title">Sessions</span><button id="newChat" class="icon-button" type="button" title="New chat" aria-label="New chat"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button id="historyToggle" class="icon-button" type="button" aria-expanded="true" aria-controls="historyPanel" title="Show chat history" aria-label="Show chat history"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7M12 7v5l3 2"/></svg></button></div>
 
-<div id="conversation" class="conversation"><section id="historyPanel" class="history-panel" aria-label="Sessions"><p id="historyEmpty" class="history-empty">No saved sessions yet. Turn off Temporary chat in Chat options to keep a conversation.</p><ul id="historyList" class="history-list"></ul></section><section id="messages" role="log" aria-label="Conversation" aria-live="polite"></section><section id="progress" aria-label="Execution progress" hidden><div id="activityLine" role="status" aria-live="polite"><span id="activitySpinner" class="spinner" aria-hidden="true" hidden></span><span id="activityText">Idle</span></div><div id="reasoning" class="reasoning" aria-label="Live response" hidden><div id="reasoningBlocks" class="reasoning-blocks" aria-live="polite"></div></div></section></div>
+<div id="conversation" class="conversation"><section id="historyPanel" class="history-panel" aria-label="Sessions"><p id="historyEmpty" class="history-empty">No chats yet. Every prompt is saved here.</p><ul id="historyList" class="history-list"></ul></section><section id="messages" role="log" aria-label="Conversation" aria-live="polite"></section><section id="progress" aria-label="Execution progress" hidden><div id="activityLine" role="status" aria-live="polite"><span id="activitySpinner" class="spinner" aria-hidden="true" hidden></span><span id="activityText">Idle</span></div><div id="reasoning" class="reasoning" aria-label="Live response" hidden><div id="reasoningBlocks" class="reasoning-blocks" aria-live="polite"></div></div></section></div>
 <div class="composer-area"><p class="composer-tip"><strong>Tip:</strong> Describe a repository change, or attach files for context.</p><form id="form"><ul id="attachments" class="attachments" aria-label="Attached files" hidden></ul><label class="sr-only" for="prompt">Describe the repository changes</label><textarea id="prompt" rows="3" placeholder="Ask for repository changes" aria-describedby="composerHelp" required></textarea><div class="composer-toolbar"><button id="attach" class="icon-button" type="button" title="Attach files (or paste an image; hold Shift to drop files)" aria-label="Attach files"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><div class="settings-anchor"><button id="settingsToggle" class="icon-button" type="button" aria-expanded="false" aria-controls="settingsPanel" title="Chat options" aria-label="Chat options"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg></button><section id="settingsPanel" class="settings-panel" aria-label="Chat options" hidden><strong>Chat options</strong><label class="browser-choice" for="temporaryChat"><input id="temporaryChat" type="checkbox" checked> Temporary chat</label><label class="browser-choice" for="showBrowser"><input id="showBrowser" type="checkbox"> Show browser</label><div class="sign-in-actions"><button id="login" type="button">Sign in</button><button id="finishLogin" type="button" hidden>Finish sign in</button></div><p class="hint">Prompts modify the current workspace Git repository using Copilot Chat. No inline code suggestions.</p></section></div><span class="agent-label" title="Repository-wide changes">&#x2039;/&#x203A; Model</span><div class="model-combo" id="modelCombo"><label class="sr-only" for="model">Model</label><input id="model" type="text" value="GPT/GPT-6" spellcheck="false" autocomplete="off" role="combobox" aria-autocomplete="none" aria-expanded="false" aria-controls="modelList" title="Choose or type a provider/model"><button id="modelToggle" type="button" tabindex="-1" aria-label="Show model choices" aria-haspopup="listbox" aria-expanded="false"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg></button><ul id="modelList" role="listbox" aria-label="Models" hidden><li id="modelOpt0" role="option" data-value="GPT/GPT-6">GPT/GPT-6</li><li id="modelOpt1" role="option" data-value="GPT/GPT-6.1 Sol">GPT/GPT-6.1 Sol</li><li id="modelOpt2" role="option" data-value="Claude/Opus 5.5">Claude/Opus 5.5</li></ul></div><div class="actions"><button id="send" class="icon-button" type="submit" title="Modify repository (Enter)" aria-label="Modify repository"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button><button id="cancel" class="icon-button" type="button" title="Stop request" aria-label="Cancel request" disabled hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg></button></div></div></form><p id="repoWarning" class="repo-warning" role="status" aria-live="polite" hidden></p><p id="composerHelp" class="sr-only">Enter to run. Shift+Enter for a new line. Paste images or hold Shift while dropping files to attach.</p></div></main><script nonce="${n}" src="${js}"></script></body></html>`;
     w.onDidReceiveMessage(async m=>{
       if(m.type==='ready') this.refresh();
@@ -447,25 +444,19 @@ class ChatProvider {
     cfg.model=typeof model==='string' ? model.trim() : '';
       if(!/^[^/\s]+\/[^/]+$/.test(cfg.model)) { this.updateProgress('error','Enter a model as provider/model (for example GPT/GPT-6).'); return; }
       cfg.showBrowser=showBrowser===true;
-    // The first prompt fixes chat persistence; saved prompts reuse the conversation.
+    // Always record the prompt in sidebar history; Temporary chat only affects the Copilot web UI.
     let chat=this.currentChat();
-    if(!chat && this.temporary===null) this.temporary=temporaryChat!==false;
-    if(!chat && this.temporary===false) {
-      chat={id:`${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`,title:chatTitle(prompt),created:Date.now(),updated:Date.now(),repo,model:cfg.model,copilotUrl:'',messages:this.history.map(savedMessage)};
+    if(!chat) {
+      chat={id:`${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`,title:chatTitle(prompt),created:Date.now(),updated:Date.now(),repo,model:cfg.model,messages:this.history.map(savedMessage)};
       this.chats.unshift(chat); this.currentId=chat.id;
     }
-    cfg.temporaryChat=!chat;
-    cfg.chatUrl=chat&&chat.copilotUrl?chat.copilotUrl:'';
-    const continuing=!!cfg.chatUrl;
+    cfg.temporaryChat=temporaryChat!==false;
     const script=path.join(this.context.extensionPath,'scripts','copilot_repo_roundtrip.py');
     this.busy=true; this.cancelRequested=false; this.statusHistory=[]; this.tasks=[]; this.updateReasoning({blocks:[],answers:[]}); this.post({type:'progressHistory',items:[]}); this.post({type:'tasks',items:[]}); this.post({type:'busy',value:true}); this.updateProgress('starting','Starting Copilot repository round-trip...');
     const attachmentNames=(Array.isArray(attachments)?attachments:[]).filter(a=>a&&typeof a==='object').map(a=>String(a.name||(a.path?path.basename(a.path):'file')));
     const userItem={role:'user',text:prompt,attachments:attachmentNames};
     this.post({type:'message',item:userItem});
-    if(chat && !continuing && chat.messages.some(x=>x.role==='user')) this.output.appendLine('No Copilot chat link was recorded for this chat yet; a new Copilot conversation is started for it.');
-    if(chat){chat.messages.push(savedMessage(userItem));chat.updated=Date.now();chat.model=cfg.model;await this.saveChats();}
-    else this.postChats();
-    if(continuing) this.updateProgress('chat','Continuing the saved Copilot chat; the current repository state is attached again.');
+    chat.messages.push(savedMessage(userItem));chat.updated=Date.now();chat.model=cfg.model;await this.saveChats();
     this.output.appendLine(`\n=== Repository: ${repo} ===\nRequest: ${prompt}\n`);
     let stdout='',stderr='', cancelled=false, statusBuffer='', attachDir=null;
     try {
@@ -490,7 +481,7 @@ class ChatProvider {
               const reasoning=parseLiveLine(line);
               if(reasoning){this.updateReasoning(reasoning);continue;}
               const chatUrl=parseChatLine(line);
-              if(chatUrl){this.output.appendLine('Copilot chat: '+chatUrl);if(chat&&chat.copilotUrl!==chatUrl){chat.copilotUrl=chatUrl;this.saveChats();}continue;}
+              if(chatUrl){this.output.appendLine('Copilot chat: '+chatUrl);continue;}
               stderr+=line+'\n';this.output.appendLine(line);
               const status=parseStatusLine(line);
                if(status) this.updateProgress(status.stage,status.message,status.tasks);
@@ -501,10 +492,9 @@ class ChatProvider {
         child.on('close',(code,signal)=>{if(statusBuffer.trim()){const reasoning=parseLiveLine(statusBuffer);if(reasoning)this.updateReasoning(reasoning);else{stderr+=statusBuffer;this.output.appendLine(statusBuffer);const last=parseStatusLine(statusBuffer);this.updateProgress(last?.stage||'log',last?.message||statusBuffer.trim());}}cancelled=this.cancelRequested||signal!==null;code===0?resolve():reject(new Error(cancelled?'Run cancelled.':`Script exited with code ${code}. ${stderr.trim() || stdout.trim()}`));});
       });
       const result=parseResult(stdout);
-      if(chat && typeof result.chat_url==='string' && /^https:\/\//i.test(result.chat_url)) chat.copilotUrl=result.chat_url;
       const item={role:'assistant',repo,text:result.chat_response || 'Repository modification completed.',diffStat:result.diff_stat || '',gitStatus:result.status || ''};
       this.history.push(userItem,{...item});
-      if(chat){chat.messages.push(savedMessage(item));chat.updated=Date.now();await this.saveChats();}
+      chat.messages.push(savedMessage(item));chat.updated=Date.now();await this.saveChats();
       this.post({type:'message',item});
       this.updateProgress('completed','Completed. Review the Git diff.');
       vscode.window.showInformationMessage('Repository round-trip completed. Review your changes.');
@@ -514,7 +504,7 @@ class ChatProvider {
       const item={role:stopped?'cancelled':'error',text:msg};
       const shownInTask=stopped&&this.stopCurrentTask(msg);
       this.history.push(userItem,item);
-      if(chat){chat.messages.push(savedMessage(item));chat.updated=Date.now();await this.saveChats();}
+      chat.messages.push(savedMessage(item));chat.updated=Date.now();await this.saveChats();
       if(!shownInTask)this.post({type:'message',item});
       this.updateProgress(stopped?'cancelled':'failed',msg);
     } finally {

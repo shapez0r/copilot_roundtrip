@@ -132,9 +132,9 @@ Use **Attach files...**, paste images, or drop files into the prompt area (hold 
 
 ### Chat history
 
-- **New chat** starts a separate conversation. **History** lists saved chats for the current workspace and allows reopening or removing a history entry; removing it does not delete the Copilot conversation.
-- Temporary chat is on by default and is not saved. Turn it off before the first prompt to save the chat across VS Code restarts. This choice is fixed for that chat.
-- Saved follow-ups reopen the recorded Copilot chat URL and upload the current committed snapshot again. If the first run never recorded a URL, the next prompt starts a new Copilot conversation for that history entry.
+- Every chat is saved in the sidebar's **History** for the current workspace and kept across VS Code restarts, whether or not Temporary chat is used. **New chat** starts a separate history entry; **History** allows reopening or removing an entry.
+- Sidebar history is stored by the extension and is not linked to Copilot web chats. Each prompt, including a follow-up in a reopened chat, starts a new Copilot conversation with the current committed snapshot; earlier prompts in the sidebar chat are not sent to Copilot. Removing a history entry does not affect any Copilot conversation.
+- **Temporary chat** (on by default) only controls whether each Copilot request uses Copilot's Temporary chat, and can be changed before any prompt.
 - Commit accepted changes before follow-ups. The sidebar requires a clean worktree even when the `allowDirty` setting is enabled; the CLI `--allow-dirty` option still archives only `HEAD`.
 
 ### Settings
@@ -147,7 +147,7 @@ All settings are under **Settings → Repo Round-Trip** with the `copilotRoundtr
 | `model` | `GPT/GPT-6` | Initial editable model label. |
 | `timeout` | `900` | Seconds without new Copilot output or task-card changes. |
 | `showBrowser` | `false` | Initial browser visibility for modification runs. |
-| `temporaryChat` | `true` | Initial Temporary chat choice for new chats. |
+| `temporaryChat` | `true` | Initial Temporary chat choice for Copilot requests. |
 | `allowDirty` | `false` | CLI compatibility setting; the sidebar always requires a clean worktree. |
 | `profilePath` | empty | Browser profile path; defaults to `~/.copilot-repo-browser`. |
 | `workDir` | empty | Parent directory for automatically deleted run files. |

@@ -98,7 +98,7 @@
         "copilotRoundtrip.temporaryChat": {
           "type": "boolean",
           "default": true,
-          "description": "Enable Copilot Temporary chat before selecting the model (initial state of the sidebar checkbox for new chats). Temporary chats are not kept in chat history; chats run with Temporary chat off are saved and continue the same Copilot chat."
+          "description": "Enable Copilot Temporary chat before selecting the model (initial state of the sidebar checkbox). Sidebar chats are always saved in the extension's history, independent of Copilot web chats."
         }
       }
     }

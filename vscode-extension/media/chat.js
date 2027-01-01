@@ -355,7 +355,7 @@
     if(m.type==='model' && !$('model').dataset.initialized){$('model').value=m.value||'GPT/GPT-6';$('model').dataset.initialized='true';}
     if(m.type==='loginActive'){if(m.value){$('settingsPanel').hidden=false;$('settingsToggle').setAttribute('aria-expanded','true');}$('finishLogin').hidden=!m.value;$('login').disabled=m.value;activity.login=!!m.value;renderActivity();}
       if(m.type==='showBrowser' && !$('showBrowser').dataset.initialized){$('showBrowser').checked=!!m.value;$('showBrowser').dataset.initialized='true';}
-      if(m.type==='temporaryChat' && !$('temporaryChat').dataset.initialized){tempPref=m.value!==false;$('temporaryChat').dataset.initialized='true';syncTemporary();}
+      if(m.type==='temporaryChat' && !$('temporaryChat').dataset.initialized){$('temporaryChat').checked=m.value!==false;$('temporaryChat').dataset.initialized='true';syncTemporary();}
       if(m.type==='chats'){chats=Array.isArray(m.items)?m.items:[];renderHistory();}
       if(m.type==='chatState'){chatState=m;renderChatState();renderHistory();}
       if(m.type==='toggleHistory')setHistoryOpen($('historyPanel').hidden);
@@ -498,20 +498,17 @@
     form.requestSubmit($('send'));
   });
   $('cancel').addEventListener('click',()=>vscode.postMessage({type:'cancel'}));
-  // Lock saved or temporary mode after the first prompt until New chat.
-  let chats=[], chatState={id:null,temporary:null,started:false,linked:false,title:''}, tempPref=true;
-  $('temporaryChat').addEventListener('change',()=>{if(!chatLocked())tempPref=$('temporaryChat').checked;});
-  function chatLocked(){return !!chatState.id||!!chatState.started;}
+  // Temporary chat applies to each Copilot request; sidebar history is saved either way.
+  let chats=[], chatState={id:null,started:false,title:''};
   function syncTemporary(){
-    const box=$('temporaryChat'), locked=chatLocked();
-    box.checked=chatState.id?false:locked&&chatState.temporary!==null?!!chatState.temporary:tempPref;
-    box.disabled=activity.busy||locked;
-    box.parentElement.title=locked?'Fixed for this chat. Start a New chat to change it.':'Enable Copilot Temporary chat before selecting the model (temporary chats are not saved in History)';
+    const box=$('temporaryChat');
+    box.disabled=activity.busy;
+    box.parentElement.title='Use Copilot Temporary chat for each request (chats are always saved in History)';
   }
   function renderChatState(){
     const t=$('chatTitle');
-    t.textContent=chatState.id?(chatState.title||'Saved chat'):chatState.started&&chatState.temporary?'Temporary chat (not saved)':'New chat';
-    t.title=chatState.id?(chatState.linked?'Saved chat: prompts continue the same Copilot chat':'Saved chat: the Copilot chat link is recorded after the first prompt'):t.textContent;
+    t.textContent=chatState.id?(chatState.title||'Chat'):'New chat';
+    t.title=t.textContent;
     syncTemporary();
   }
   function formatWhen(ms){
@@ -535,7 +532,7 @@
       if(c.id===chatState.id)open.setAttribute('aria-current','true');
       const meta=[formatWhen(c.updated),c.prompts+(c.prompts===1?' prompt':' prompts'),c.model].filter(Boolean).join(' \u00b7 ');
       open.append(span('history-title',c.title),span('history-meta',meta));
-      open.title=c.linked?'Open this chat; new prompts continue the same Copilot chat':'Open this chat';
+      open.title='Open this chat';
       open.addEventListener('click',()=>{vscode.postMessage({type:'openChat',id:c.id});setHistoryOpen(false);});
       const del=document.createElement('button');del.type='button';del.className='history-delete';del.textContent='\u00d7';del.disabled=activity.busy;
       del.setAttribute('aria-label','Delete chat '+c.title);del.title='Delete from history';
