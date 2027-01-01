@@ -347,6 +347,53 @@ class BrowserTests(unittest.TestCase):
         sel = dict(self.sel, model_button='#model')
         self.assertEqual(rt.find_model_button(self.page, sel).get_attribute('id'), 'model')
 
+    @staticmethod
+    def temporary_chat_page(indicator=True):
+        """Header More options menu with Start a temporary chat; indicator shows the state on the page."""
+        return '''<header style="display:flex;justify-content:space-between">
+          <div><button aria-label="App launcher" aria-haspopup="menu"></button><span>Work IQ</span></div>
+          <div><button aria-label="Protected" aria-haspopup="dialog" id="shield"></button>
+            <button aria-label="More options" aria-haspopup="menu" id="more">...</button></div></header>
+          <div id="menu" role="menu" hidden>
+            <div role="menuitem" id="temp">Start a temporary chat</div>
+            <div role="menuitem">Scheduled tasks</div><div role="menuitem">Settings</div></div>
+          <main style="margin-top:200px"><div class="composer-card"><textarea placeholder="Message Copilot"></textarea>
+            <div class="toolbar"><button aria-label="Add content">+</button><button aria-haspopup="menu">Auto</button></div></div>
+          <div class="chips"><button>File Insights</button><button aria-haspopup="menu" id="chips-more">...</button></div></main>
+          <script>
+            window.startClicks = 0; window.wrongClicks = 0;
+            const menu = document.getElementById('menu'), temp = document.getElementById('temp');
+            document.getElementById('more').onclick = () => { menu.hidden = !menu.hidden; };
+            for (const id of ['shield', 'chips-more']) document.getElementById(id).onclick = () => { window.wrongClicks++; };
+            document.querySelector('[aria-label="App launcher"]').onclick = () => { window.wrongClicks++; };
+            document.addEventListener('keydown', e => { if (e.key === 'Escape') menu.hidden = true; });
+            temp.onclick = () => {
+              if (temp.textContent === 'Exit temporary chat') return;
+              window.startClicks++; menu.hidden = true; temp.textContent = 'Exit temporary chat';
+              if (%s) document.querySelector('header span').textContent = 'Temporary chat';
+            };
+          </script>''' % ('true' if indicator else 'false')
+
+    def test_temporary_chat_is_started_from_more_options_menu(self):
+        self.page.set_content(self.temporary_chat_page())
+        rt.enable_temporary_chat(self.page, self.sel, timeout_seconds=10)
+        self.assertEqual(self.page.evaluate('window.startClicks'), 1)
+        self.assertEqual(self.page.evaluate('window.wrongClicks'), 0)
+        self.assertTrue(self.page.is_hidden('#menu'))
+        rt.enable_temporary_chat(self.page, self.sel, timeout_seconds=10)
+        self.assertEqual(self.page.evaluate('window.startClicks'), 1)
+
+    def test_temporary_chat_state_is_confirmed_from_menu_exit_item(self):
+        self.page.set_content(self.temporary_chat_page(indicator=False))
+        rt.enable_temporary_chat(self.page, self.sel, timeout_seconds=10)
+        self.assertEqual(self.page.evaluate('window.startClicks'), 1)
+        self.assertTrue(self.page.is_hidden('#menu'))
+
+    def test_missing_temporary_chat_item_fails(self):
+        self.page.set_content(self.temporary_chat_page().replace('Start a temporary chat', 'Send feedback'))
+        with self.assertRaises(SystemExit):
+            rt.enable_temporary_chat(self.page, self.sel, timeout_seconds=2)
+
     def test_interim_answer_in_separate_assistant_message_precedes_coding(self):
         self.page.set_content('''<main>
           <article data-roundtrip-prior-msg="1" data-message-author-role="assistant">

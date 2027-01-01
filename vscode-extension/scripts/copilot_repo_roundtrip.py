@@ -1055,6 +1055,8 @@ def selectors_from_env():
                           'button[data-testid*="stop" i], [role="button"][data-testid*="stop" i], '
                           'button:has([data-icon-name*="stop" i]), [role="button"]:has([data-icon-name*="stop" i]), '
                           'button:text-is("Stop"), [role="button"]:text-is("Stop")'),
+        # Optional override for the header "More options" menu that contains "Start a temporary chat".
+        "more_menu": os.getenv("COPILOT_MORE_MENU", ""),
         "temporary_chat": os.getenv("COPILOT_TEMPORARY_CHAT", 'button[aria-label*="temporary" i], [role="button"][aria-label*="temporary" i], '
                                     'button[title*="temporary" i], button[data-testid*="temporary" i]'),
         # Optional override for reasoning headers; default detects "Reasoning"/"Reasoned for Ns" toggles.
@@ -1461,7 +1463,9 @@ def temporary_chat_active(page, sel):
         pass
     for locator in (page.get_by_text(re.compile(r"^\s*Temporary chat\s*$", re.I)),
                     page.locator('[placeholder*="Temporarily" i], [aria-placeholder*="Temporarily" i], '
-                                 '[data-placeholder*="Temporarily" i], [aria-label*="Temporarily" i]')):
+                                 '[data-placeholder*="Temporarily" i], [aria-label*="Temporarily" i], '
+                                 '[placeholder*="temporary" i], [aria-placeholder*="temporary" i], '
+                                 '[data-placeholder*="temporary" i]')):
         try:
             if any(locator.nth(i).is_visible() for i in range(locator.count())):
                 return True
@@ -1470,23 +1474,146 @@ def temporary_chat_active(page, sel):
     return False
 
 
+MORE_MENU_MARK = "data-roundtrip-more-menu"
+
+# Ranks header menu buttons above the message box (rightmost first). Copilot shows the
+# "More options" (...) button at the top right; the prompt-suggestion "..." sits below the
+# composer and is never a candidate.
+_MARK_MORE_MENU_JS = r"""(top) => {
+  const mark = 'data-roundtrip-more-menu';
+  document.querySelectorAll('[' + mark + ']').forEach(e => e.removeAttribute(mark));
+  const visible = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  const label = el => ['aria-label', 'title'].map(a => el.getAttribute(a) || '').join(' ');
+  const text = el => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+  const MORE = /\b(more|options)\b/i, APPS = /\b(apps?|app launcher|sidebar|new chat)\b/i;
+  const found = [];
+  for (const b of document.querySelectorAll('button, [role="button"]')) {
+    if (!visible(b) || b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
+    const r = b.getBoundingClientRect();
+    if (r.bottom > top) continue;
+    const l = label(b), t = text(b);
+    if (APPS.test(l)) continue;
+    const dots = /^(\.{3}|\u2026|\u22ef|\u22ee)$/.test(t);
+    if (!MORE.test(l) && !dots && !(b.hasAttribute('aria-haspopup') && !t)) continue;
+    found.push({b, score: (MORE.test(l) || dots ? 2 : 0) + (b.hasAttribute('aria-haspopup') ? 1 : 0), right: r.right});
+  }
+  found.sort((x, y) => y.score - x.score || y.right - x.right);
+  found.slice(0, 4).forEach((f, i) => f.b.setAttribute(mark, String(i)));
+  return Math.min(found.length, 4);
+}"""
+
+_START_TEMPORARY = re.compile(r"^\s*(start|new|begin|turn on|enable)?\s*(an?\s+)?temporary chat\s*$", re.I)
+_EXIT_TEMPORARY = re.compile(r"\b(exit|leave|end|stop|turn off|disable|close)\b.*\btemporary chat\b", re.I)
+_MENU_ITEMS = ('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], '
+               '[role="menu"] button, [role="menu"] a')
+
+
+def _visible_menu_item(page, pattern):
+    """The first visible menu entry whose text or label matches pattern, else None."""
+    try:
+        items = page.locator(_MENU_ITEMS)
+        for i in range(items.count()):
+            node = items.nth(i)
+            try:
+                if not node.is_visible():
+                    continue
+                name = " ".join((node.inner_text() or node.get_attribute("aria-label") or "").split())
+                if pattern.search(name):
+                    return node
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return None
+
+
+def _more_menu_buttons(page, sel):
+    """Candidate "More options" buttons: the override, or header menu buttons ranked rightmost first."""
+    if sel.get("more_menu"):
+        loc = page.locator(sel["more_menu"])
+        return [loc.first] if loc.count() else []
+    top = None
+    composers = page.locator(sel["composer"])
+    try:
+        for i in reversed(range(composers.count())):
+            box = composers.nth(i).bounding_box() if composers.nth(i).is_visible() else None
+            if box:
+                top = box["y"]; break
+    except Exception:
+        pass
+    if top is None:
+        top = page.evaluate("() => window.innerHeight / 2")
+    count = page.evaluate(_MARK_MORE_MENU_JS, top)
+    return [page.locator(f'[{MORE_MENU_MARK}="{i}"]').first for i in range(count)]
+
+
+def _close_menu(page):
+    try:
+        page.keyboard.press("Escape"); page.wait_for_timeout(300)
+    except Exception:
+        pass
+
+
+def _open_more_menu_item(page, sel, pattern):
+    """Open header menus until one shows an item matching pattern; that menu is left open."""
+    for button in _more_menu_buttons(page, sel):
+        try:
+            button.click(); page.wait_for_timeout(600)
+        except Exception:
+            continue
+        item = _visible_menu_item(page, pattern)
+        if item is not None:
+            return item
+        _close_menu(page)
+    return None
+
+
+def _temporary_exit_in_menu(page, sel):
+    """True when the More options menu offers to leave a temporary chat (it is already active)."""
+    item = _open_more_menu_item(page, sel, _EXIT_TEMPORARY)
+    _close_menu(page)
+    return item is not None
+
+
 def enable_temporary_chat(page, sel, timeout_seconds=30):
-    """Turn on Copilot's Temporary chat (top-right toggle) before model selection, without toggling it off."""
+    """Start a temporary chat before model selection, without toggling an active one off.
+
+    Copilot offers "Start a temporary chat" in the header's More options (...) menu; a direct
+    temporary-chat toggle is used when the page shows one instead."""
     if temporary_chat_active(page, sel):
         return
-    button = page.locator(sel["temporary_chat"]).first
-    try:
-        button.wait_for(state="visible", timeout=timeout_seconds * 1000)
-    except Exception:
-        raise SystemExit("Temporary chat button was not found. Override COPILOT_TEMPORARY_CHAT, "
-                         "or run with --no-temporary-chat.")
-    button.click()
     deadline = time.monotonic() + timeout_seconds
+    started = False
+    while not started:
+        toggle = page.locator(sel["temporary_chat"])
+        try:
+            visible = [toggle.nth(i) for i in range(toggle.count()) if toggle.nth(i).is_visible()]
+        except Exception:
+            visible = []
+        if visible:
+            visible[0].click(); started = True; break
+        item = _open_more_menu_item(page, sel, _START_TEMPORARY)
+        if item is not None:
+            item.click(); started = True; break
+        if temporary_chat_active(page, sel):
+            return
+        if time.monotonic() >= deadline:
+            raise SystemExit("Start a temporary chat was not found in Copilot's More options (...) menu. "
+                             "Override COPILOT_MORE_MENU or COPILOT_TEMPORARY_CHAT, or run with --no-temporary-chat.")
+        page.wait_for_timeout(1000)
+    # The temporary state is shown on the page or, failing that, by an exit item in the menu.
+    deadline = time.monotonic() + timeout_seconds
+    menu_checked_at = time.monotonic()
     while time.monotonic() < deadline:
         page.wait_for_timeout(500)
         if temporary_chat_active(page, sel):
             page.wait_for_timeout(500)
             return
+        if time.monotonic() - menu_checked_at >= 3:
+            if _temporary_exit_in_menu(page, sel):
+                return
+            menu_checked_at = time.monotonic()
     raise SystemExit("Temporary chat could not be enabled (Copilot did not show the temporary chat state).")
 
 
