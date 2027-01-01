@@ -1045,7 +1045,8 @@ def selectors_from_env():
         "file": os.getenv("COPILOT_FILE_INPUT", 'input[type="file"]'),
         "send": os.getenv("COPILOT_SEND", 'button[aria-label*="Send" i], button[data-testid*="send" i]'),
         "download": os.getenv("COPILOT_DOWNLOAD", 'a[download], a[href*="download" i], button:has-text("Download")'),
-        "model_button": os.getenv("COPILOT_MODEL_BUTTON", 'button[aria-label*="model" i], button[aria-haspopup="menu"]:has-text("Auto")'),
+        # Optional override; by default the model button is detected in the composer toolbar.
+        "model_button": os.getenv("COPILOT_MODEL_BUTTON", ""),
         # A visible Stop control, in the composer or task card, is the response-running signal.
         "stop": os.getenv("COPILOT_STOP", 'button[aria-label*="Stop" i]:not([aria-label*="temporary" i]), '
                           '[role="button"][aria-label*="Stop" i]:not([aria-label*="temporary" i]), '
@@ -1300,12 +1301,78 @@ def parse_model(model: str):
         raise ValueError("Model must be a provider/model pair (e.g. GPT/GPT-6)")
     return provider, name
 
+MODEL_BUTTON_MARK = "data-roundtrip-model-button"
+
+# Marks the model button in the composer toolbar. The button is labelled with the current
+# model ("Auto" or a model name), so it is found by position rather than by its text: the
+# nearest composer ancestor with a labelled button at or below the message box, excluding
+# attach, send, stop, and voice controls. Prompt suggestions sit outside the composer card.
+_MARK_MODEL_BUTTON_JS = r"""(composer) => {
+  const mark = 'data-roundtrip-model-button';
+  document.querySelectorAll('[' + mark + ']').forEach(e => e.removeAttribute(mark));
+  const visible = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  const label = el => ['aria-label', 'title', 'data-testid'].map(a => el.getAttribute(a) || '').join(' ');
+  const text = el => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+  const OTHER = /\b(send|stop|submit|attach\w*|upload|add|plus|mic|microphone|dictat\w*|voice|speech|audio|record\w*|temporary|remove|close|delete|new chat)\b/i;
+  const top = composer.getBoundingClientRect().top;
+  for (let node = composer.parentElement, depth = 0; node && node !== document.body && depth < 8;
+       node = node.parentElement, depth++) {
+    let best = null, bestScore = -1, bestRight = -Infinity;
+    for (const b of node.querySelectorAll('button, [role="button"]')) {
+      if (!visible(b) || b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
+      const r = b.getBoundingClientRect();
+      if (r.bottom < top) continue;
+      const l = label(b), t = text(b), named = /\bmodel\b/i.test(l);
+      if (!named && (!t || t.length > 40 || OTHER.test(l + ' ' + t))) continue;
+      const score = (named ? 4 : 0) + (b.hasAttribute('aria-haspopup') || b.hasAttribute('aria-expanded') ? 2 : 0)
+        + (/^auto$/i.test(t) ? 1 : 0);
+      if (score > bestScore || (score === bestScore && r.right > bestRight)) { best = b; bestScore = score; bestRight = r.right; }
+    }
+    if (best) { best.setAttribute(mark, '1'); return true; }
+  }
+  return false;
+}"""
+
+
+def find_model_button(page, sel, timeout_ms=30000):
+    """Locate the model button beside the message box, or the COPILOT_MODEL_BUTTON override."""
+    if sel.get("model_button"):
+        button = page.locator(sel["model_button"]).first
+        button.wait_for(state="visible", timeout=timeout_ms)
+        return button
+    deadline = time.monotonic() + timeout_ms / 1000
+    while True:
+        composers = page.locator(sel["composer"])
+        try:
+            count = composers.count()
+        except Exception:
+            count = 0
+        for i in reversed(range(count)):
+            node = composers.nth(i)
+            try:
+                if node.is_visible() and node.evaluate(_MARK_MODEL_BUTTON_JS):
+                    return page.locator(f"[{MODEL_BUTTON_MARK}]").first
+            except Exception:
+                pass
+        named = page.locator('button[aria-label*="model" i]:visible, [role="button"][aria-label*="model" i]:visible')
+        try:
+            if named.count():
+                return named.first
+        except Exception:
+            pass
+        if time.monotonic() >= deadline:
+            raise SystemExit("Copilot model button was not found beside the message box. "
+                             "Set COPILOT_MODEL_BUTTON to its selector.")
+        page.wait_for_timeout(500)
+
+
 def select_model(page, model: str, sel):
-    """Select a model through its provider submenu."""
+    """Open the composer model button (labelled with the current model, e.g. Auto) and
+    choose the model from its provider submenu."""
     import re
     provider_key, requested = parse_model(model)
-    button = page.locator(sel["model_button"]).first
-    button.wait_for(state="visible", timeout=30000)
+    button = find_model_button(page, sel)
     button.click()
     page.wait_for_timeout(750)
 

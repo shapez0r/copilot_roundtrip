@@ -109,6 +109,8 @@ $env:COPILOT_REASONING='button[aria-expanded][aria-label*="reason" i]'
 $env:COPILOT_STOP='button[aria-label*="Stop" i]'
 ```
 
+By default, the model button is detected in the message box toolbar: the button labelled with the current model (for example **Auto**) beside the microphone. It opens a menu of providers (**Claude**, **GPT**) whose submenus list the models; set `COPILOT_MODEL_BUTTON` only if detection fails.
+
 `COPILOT_STOP` is used for both completion detection and cancellation. Current task cards take priority over the composer Stop control. Upload readiness depends on attachment indicators and bounded progress checks, not the informational OneDrive notice.
 
 ## VS Code extension

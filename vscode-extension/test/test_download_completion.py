@@ -297,6 +297,56 @@ class BrowserTests(unittest.TestCase):
         self.addCleanup(self.page.close)
         self.sel = rt.selectors_from_env()
 
+    COMPOSER_MODEL_PICKER = '''<header><button aria-haspopup="menu">Auto</button><span>Work IQ</span></header>
+      <main><div class="composer-card"><textarea placeholder="Message Copilot"></textarea>
+        <div class="toolbar"><button aria-label="Add content">+</button><span class="spacer"></span>
+          <button id="model" aria-haspopup="menu">Auto</button>
+          <button aria-label="Dictate">mic</button><button aria-label="Voice" aria-haspopup="dialog">voice</button></div>
+        <div id="menu" role="menu" hidden>
+          <div role="menuitem" aria-haspopup="menu" style="width:280px;height:50px">Model <span>Auto</span></div>
+          <div role="menuitem" aria-haspopup="menu" data-provider="claude" style="width:280px;height:50px">
+            <span>Claude</span><br><span>Anthropic</span></div>
+          <div role="menuitem" aria-haspopup="menu" data-provider="gpt" style="width:280px;height:50px">
+            <span>GPT</span><br><span>OpenAI</span></div>
+        </div>
+        <div id="sub-claude" role="menu" hidden><div role="menuitem">Opus 5.5</div></div>
+        <div id="sub-gpt" role="menu" hidden><div role="menuitem">GPT-6</div><div role="menuitem">GPT-6.1 Sol</div></div>
+      </div>
+      <div class="chips"><button>File Insights</button><button>Meeting Prep</button></div></main>
+      <script>
+        window.chosen = null; window.headerClicked = false;
+        document.querySelector('header button').onclick = () => { window.headerClicked = true; };
+        const model = document.getElementById('model'), menu = document.getElementById('menu');
+        model.onclick = () => { menu.hidden = !menu.hidden; };
+        menu.querySelectorAll('[data-provider]').forEach(row => {
+          const open = () => { document.querySelectorAll('[id^="sub-"]').forEach(m => m.hidden = true);
+            document.getElementById('sub-' + row.dataset.provider).hidden = false; };
+          row.addEventListener('mouseenter', open); row.addEventListener('click', open);
+        });
+        document.querySelectorAll('[id^="sub-"] [role="menuitem"]').forEach(item => item.onclick = () => {
+          window.chosen = item.textContent; model.textContent = item.textContent;
+          menu.hidden = true; document.querySelectorAll('[id^="sub-"]').forEach(m => m.hidden = true);
+        });
+      </script>'''
+
+    def test_model_is_selected_from_composer_model_button(self):
+        self.page.set_content(self.COMPOSER_MODEL_PICKER)
+        rt.select_model(self.page, 'GPT/GPT-6.1 Sol', self.sel)
+        self.assertEqual(self.page.evaluate('window.chosen'), 'GPT-6.1 Sol')
+        self.assertFalse(self.page.evaluate('window.headerClicked'))
+
+    def test_model_button_is_found_after_its_label_changes(self):
+        self.page.set_content(self.COMPOSER_MODEL_PICKER)
+        rt.select_model(self.page, 'GPT/GPT-6', self.sel)
+        self.assertEqual(self.page.inner_text('#model'), 'GPT-6')
+        rt.select_model(self.page, 'Claude/Opus 5.5', self.sel)
+        self.assertEqual(self.page.evaluate('window.chosen'), 'Opus 5.5')
+
+    def test_model_button_override_is_used(self):
+        self.page.set_content(self.COMPOSER_MODEL_PICKER)
+        sel = dict(self.sel, model_button='#model')
+        self.assertEqual(rt.find_model_button(self.page, sel).get_attribute('id'), 'model')
+
     def test_interim_answer_in_separate_assistant_message_precedes_coding(self):
         self.page.set_content('''<main>
           <article data-roundtrip-prior-msg="1" data-message-author-role="assistant">
