@@ -352,7 +352,7 @@
   window.addEventListener('message',e=>{
     const m=e.data;
     if(m.type==='message'){setHistoryOpen(false);add(m.item,lastAnswers.some(a=>typeof a.text==='string'&&a.text.trim()));}
-    if(m.type==='model' && !$('model').dataset.initialized){$('model').value=m.value||'GPT/GPT-6';$('model').dataset.initialized='true';}
+    if(m.type==='model' && !$('model').dataset.initialized){$('model').value=m.value||'GPT/GPT-6.2';$('model').dataset.initialized='true';}
     if(m.type==='loginActive'){if(m.value){$('settingsPanel').hidden=false;$('settingsToggle').setAttribute('aria-expanded','true');}$('finishLogin').hidden=!m.value;$('login').disabled=m.value;activity.login=!!m.value;renderActivity();}
       if(m.type==='showBrowser' && !$('showBrowser').dataset.initialized){$('showBrowser').checked=!!m.value;$('showBrowser').dataset.initialized='true';}
       if(m.type==='temporaryChat' && !$('temporaryChat').dataset.initialized){$('temporaryChat').checked=m.value!==false;$('temporaryChat').dataset.initialized='true';syncTemporary();}

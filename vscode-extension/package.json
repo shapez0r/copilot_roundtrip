@@ -61,8 +61,8 @@
         },
         "copilotRoundtrip.model": {
           "type": "string",
-          "default": "GPT/GPT-6",
-          "description": "Provider/model text entered in the sidebar (e.g. GPT/GPT-6)."
+          "default": "GPT/GPT-6.2",
+          "description": "Provider/model text entered in the sidebar (e.g. GPT/GPT-6.2)."
         },
         "copilotRoundtrip.timeout": {
           "type": "integer",

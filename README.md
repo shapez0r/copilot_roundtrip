@@ -38,7 +38,7 @@ Sign in using the visible Chromium window, navigate to a usable Copilot Chat pag
 python .\vscode-extension\scripts\copilot_repo_roundtrip.py fix "Update the README" --repo "C:\path\to\repository"
 ```
 
-The default model is `GPT/GPT-6`. Specify another available provider/model label with `--model "Claude/Opus 5.5"` (or another exact UI label). Model availability and menu structure can change.
+The default model is `GPT/GPT-6.2`. Specify another available provider/model label with `--model "Claude/Opus 5.5"` (or another exact UI label). Model availability and menu structure can change.
 
 Attach context files using repeatable `--attach PATH` options. These files are uploaded with the repository snapshot but are not added to the repository.
 
@@ -57,7 +57,7 @@ Press **Q** to cancel a CLI run. After submission, cancellation attempts to clic
 Run `python vscode-extension/scripts/copilot_repo_roundtrip.py --help` or append `fix --help` for full usage.
 
 - `--repo PATH`: target repository (default: current directory).
-- `--model LABEL`: exact provider/model label (default: `GPT/GPT-6`).
+- `--model LABEL`: exact provider/model label (default: `GPT/GPT-6.2`).
 - `--attach PATH`: additional context file; repeat as needed.
 - `--timeout SECONDS`: inactivity timeout (default: 900); visible output or task-card changes reset it.
 - `--show-browser`: display Chromium during a fix; sign-in always uses a visible browser.
@@ -125,7 +125,7 @@ The extension in `vscode-extension/` provides a sidebar for repository-wide chan
 1. From `vscode-extension/`, run `npm run package` (requires access to `@vscode/vsce`) and install the generated `.vsix` with **Extensions: Install from VSIX...**. For development, launch an Extension Development Host using `code --extensionDevelopmentPath="<absolute path to vscode-extension>" "<absolute path to target repository>"`. No F5 launch configuration is included.
 2. Open a local Git repository in VS Code and select **Repo Round-Trip** in the activity bar. The active editor's workspace folder is used, or the first local workspace folder if none is active.
 3. Open **Chat options** beside Attach and Model, choose **Sign in**, authenticate in Chromium, then click **Finish sign in**. The extension installs Playwright and Chromium into a private Python environment in VS Code global storage on first use; initial setup requires internet access.
-4. Choose or type an available provider/model label (presets include `GPT/GPT-6`, `GPT/GPT-6.1 Sol`, and `Claude/Opus 5.5`). Commit, stash, or discard all staged, unstaged, and untracked changes first. The sidebar disables **Modify repository** and Enter submission until Git status is clean, displays a warning for pending changes, refreshes Git status periodically and on focus or save, and checks again immediately before starting. Enter a request and click **Modify repository**, or press Enter. Shift+Enter inserts a newline. The operation begins without a confirmation prompt.
+4. Choose or type an available provider/model label (presets include `GPT/GPT-6.2`, `GPT/GPT-6.2 Sol`, and `Claude/Opus 5.5`). Commit, stash, or discard all staged, unstaged, and untracked changes first. The sidebar disables **Modify repository** and Enter submission until Git status is clean, displays a warning for pending changes, refreshes Git status periodically and on focus or save, and checks again immediately before starting. Enter a request and click **Modify repository**, or press Enter. Shift+Enter inserts a newline. The operation begins without a confirmation prompt.
 5. Inspect the **Changes** summary and the actual diff in VS Code Source Control. Diagnostic output is available under **Output → Repo Round-Trip**.
 
 Use **Attach files...**, paste images, or drop files into the prompt area (hold Shift when dropping into the VS Code webview). Attachments are temporary context, not repository files. The sidebar streams visible response text, task plans, and activity; code-execution details are omitted. The active task card's Stop action and the composer Cancel control request cancellation before terminating the process if necessary.
@@ -144,7 +144,7 @@ All settings are under **Settings → Repo Round-Trip** with the `copilotRoundtr
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | `pythonPath` | `python` | Python executable used to create the managed environment. |
-| `model` | `GPT/GPT-6` | Initial editable model label. |
+| `model` | `GPT/GPT-6.2` | Initial editable model label. |
 | `timeout` | `900` | Seconds without new Copilot output or task-card changes. |
 | `showBrowser` | `false` | Initial browser visibility for modification runs. |
 | `temporaryChat` | `true` | Initial Temporary chat choice for Copilot requests. |
