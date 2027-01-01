@@ -342,6 +342,47 @@ class BrowserTests(unittest.TestCase):
         rt.select_model(self.page, 'Claude/Opus 5.5', self.sel)
         self.assertEqual(self.page.evaluate('window.chosen'), 'Opus 5.5')
 
+    # Compact radio rows under a padded submenu: the centre of the whole submenu is on Sonnet.
+    COMPACT_CLAUDE_PICKER = '''<main><div class="composer-card"><textarea placeholder="Message Copilot"></textarea>
+        <div class="toolbar"><button aria-label="Add content">+</button>
+          <button id="model" aria-haspopup="menu">Auto</button><button aria-label="Dictate">mic</button></div>
+        <div id="menu" role="menu" hidden>
+          <div role="menuitem" aria-haspopup="menu" style="width:280px;height:50px"><span>Claude</span><br><span>Anthropic</span></div></div>
+        <div id="sub" role="menu" hidden style="width:240px;padding-top:12px">
+          <div role="menuitemradio" style="height:32px">Sonnet 5.5</div>
+          <div role="menuitemradio" style="height:32px">Opus 5.5</div></div></div></main>
+      <script>
+        window.chosen = null; window.forced = null;
+        const model = document.getElementById('model'), menu = document.getElementById('menu'), sub = document.getElementById('sub');
+        model.onclick = () => { menu.hidden = !menu.hidden; sub.hidden = true; };
+        const row = menu.querySelector('[aria-haspopup]');
+        row.addEventListener('mouseenter', () => { sub.hidden = false; });
+        row.addEventListener('click', () => { sub.hidden = false; });
+        sub.querySelectorAll('[role="menuitemradio"]').forEach(item => item.onclick = () => {
+          window.chosen = window.forced || item.textContent; model.textContent = window.chosen;
+          menu.hidden = true; sub.hidden = true;
+        });
+      </script>'''
+
+    def test_compact_submenu_selects_the_requested_model(self):
+        self.page.set_content(self.COMPACT_CLAUDE_PICKER)
+        rt.select_model(self.page, 'Claude/Opus 5.5', self.sel)
+        self.assertEqual(self.page.evaluate('window.chosen'), 'Opus 5.5')
+        rt.select_model(self.page, 'Claude/Sonnet 5.5', self.sel)
+        self.assertEqual(self.page.evaluate('window.chosen'), 'Sonnet 5.5')
+
+    def test_model_mismatch_after_selection_fails(self):
+        self.page.set_content(self.COMPACT_CLAUDE_PICKER)
+        self.page.evaluate("window.forced = 'Sonnet 5.5'")
+        with self.assertRaisesRegex(SystemExit, 'Sonnet 5.5'):
+            rt.select_model(self.page, 'Claude/Opus 5.5', self.sel, attempts=1)
+
+    def test_model_label_matching_is_exact(self):
+        self.assertTrue(rt._model_shown('Opus 5.5', 'Opus 5.5'))
+        self.assertTrue(rt._model_shown('Model: Claude Opus  5.5', 'Opus 5.5'))
+        self.assertFalse(rt._model_shown('Sonnet 5.5', 'Opus 5.5'))
+        self.assertFalse(rt._model_shown('GPT-6.1 Sol', 'GPT-6'))
+
     def test_model_button_override_is_used(self):
         self.page.set_content(self.COMPOSER_MODEL_PICKER)
         sel = dict(self.sel, model_button='#model')

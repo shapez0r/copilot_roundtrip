@@ -110,7 +110,7 @@ $env:COPILOT_REASONING='button[aria-expanded][aria-label*="reason" i]'
 $env:COPILOT_STOP='button[aria-label*="Stop" i]'
 ```
 
-By default, the model button is detected in the message box toolbar: the button labelled with the current model (for example **Auto**) beside the microphone. It opens a menu of providers (**Claude**, **GPT**) whose submenus list the models; set `COPILOT_MODEL_BUTTON` only if detection fails.
+By default, the model button is detected in the message box toolbar: the button labelled with the current model (for example **Auto**) beside the microphone. It opens a menu of providers (**Claude**, **GPT**) whose submenus list the models. After choosing, the script checks that the button shows the requested model, retries, and stops before sending the request if Copilot still shows a different model. Set `COPILOT_MODEL_BUTTON` only if detection fails.
 
 Temporary chat is started from **Start a temporary chat** in the header's **More options** (**...**) menu at the top right; a direct temporary-chat toggle is used instead when the page shows one. The header menu button is detected automatically (set `COPILOT_MORE_MENU` only if detection fails), and the temporary state is confirmed from the page or from an exit item in that menu.
 

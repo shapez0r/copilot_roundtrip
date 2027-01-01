@@ -1369,11 +1369,31 @@ def find_model_button(page, sel, timeout_ms=30000):
         page.wait_for_timeout(500)
 
 
-def select_model(page, model: str, sel):
-    """Open the composer model button (labelled with the current model, e.g. Auto) and
-    choose the model from its provider submenu."""
+_MODEL_ROW_XPATH = ('xpath=ancestor-or-self::*[@role="menuitem" or @role="menuitemradio" or '
+                    '@role="menuitemcheckbox" or @role="option" or @aria-haspopup="menu" or self::button][1]')
+
+
+def _model_label(page, sel):
+    """Visible text and accessible label of the composer model button."""
+    try:
+        button = find_model_button(page, sel, timeout_ms=5000)
+        parts = (button.inner_text(timeout=2000), button.get_attribute("aria-label") or "",
+                 button.get_attribute("title") or "")
+        return " ".join(" ".join(parts).split())
+    except BaseException:
+        return ""
+
+
+def _model_shown(label, requested):
+    """True when the model button label names the requested model."""
     import re
-    provider_key, requested = parse_model(model)
+    words = r"\s+".join(re.escape(w) for w in requested.split())
+    return bool(re.search(r"(?<![\w.])" + words + r"(?![\w.])", label, re.I))
+
+
+def _choose_model(page, provider_key, requested, sel):
+    """Open the model button and click the requested model in its provider submenu."""
+    import re
     button = find_model_button(page, sel)
     button.click()
     page.wait_for_timeout(750)
@@ -1389,7 +1409,7 @@ def select_model(page, model: str, sel):
         return out
 
     def row_for(node):
-        semantic = node.locator('xpath=ancestor-or-self::*[@role="menuitem" or @role="option" or @aria-haspopup="menu" or self::button][1]')
+        semantic = node.locator(_MODEL_ROW_XPATH)
         if semantic.count():
             try:
                 if semantic.first.is_visible(): return semantic.first
@@ -1439,9 +1459,35 @@ def select_model(page, model: str, sel):
     if not options:
         provider.click(); page.wait_for_timeout(1200); options = visible_nodes(pattern)
     if not options: raise SystemExit(f"Model {requested!r} was not found in the {provider_name} submenu.")
-    option = row_for(options[-1])
-    if option.get_attribute("aria-disabled") == "true": raise SystemExit(f"Model {requested!r} is disabled.")
-    option.click(); page.wait_for_timeout(1000)
+    label = options[-1]
+    row = label.locator(_MODEL_ROW_XPATH)
+    if row.count() and row.first.get_attribute("aria-disabled") == "true":
+        raise SystemExit(f"Model {requested!r} is disabled.")
+    # Click the model's own label, not an inferred row box: compact submenu rows can be
+    # shorter than a row heuristic allows, and the centre of the whole submenu may land
+    # on a neighbouring model.
+    label.scroll_into_view_if_needed(timeout=5000)
+    target = label.bounding_box()
+    if not target: raise SystemExit(f"Model {requested!r} has no bounding box.")
+    page.mouse.click(target["x"] + target["width"] / 2, target["y"] + target["height"] / 2)
+    page.wait_for_timeout(1000)
+
+
+def select_model(page, model: str, sel, attempts=3):
+    """Choose the model from the composer model button (labelled with the current model,
+    e.g. Auto) and confirm the button then shows it. Retries, then fails rather than
+    sending the request with a different model."""
+    provider_key, requested = parse_model(model)
+    shown = ""
+    for _ in range(attempts):
+        _choose_model(page, provider_key, requested, sel)
+        shown = _model_label(page, sel)
+        # A label without text (icon-only button) cannot be verified.
+        if not shown or _model_shown(shown, requested):
+            return
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(500)
+    raise SystemExit(f"Copilot shows model {shown!r} instead of {requested!r} after selection.")
 
 
 def temporary_chat_active(page, sel):
